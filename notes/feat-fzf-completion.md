@@ -4,3 +4,4 @@
 - draft: reuse existing Vault struct; new field probably opt-in
 - cli: tentative subcommand name + short alias
 - happy path: behaviour when the user already has a vault
+- error: missing file / wrong password / serde failure
