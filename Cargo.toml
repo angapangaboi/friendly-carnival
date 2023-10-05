@@ -13,6 +13,8 @@ aes-gcm = "0.10"
 argon2 = "0.5"
 rand = "0.8"
 zeroize = { version = "1", features = ["derive"] }
+rsa = { version = "0.9", features = ["pem", "pkcs5", "sha2"] }
+sha2 = "0.10"
 
 [profile.release]
 strip = "symbols"
