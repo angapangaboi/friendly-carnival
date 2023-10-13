@@ -3,11 +3,27 @@ use crate::vault::Vault;
 use std::fs;
 use std::path::PathBuf;
 
-pub fn vault_path() -> PathBuf {
+pub fn data_dir() -> PathBuf {
     let base = std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."));
-    base.join(".local").join("share").join("passvault").join("vault.bin")
+    base.join(".local").join("share").join("passvault")
+}
+
+pub fn vault_path() -> PathBuf {
+    data_dir().join("vault.bin")
+}
+
+pub fn priv_key_path() -> PathBuf {
+    data_dir().join("id_rsa.priv.pem")
+}
+
+pub fn pub_key_path() -> PathBuf {
+    data_dir().join("id_rsa.pub.pem")
+}
+
+pub fn sealed_path() -> PathBuf {
+    data_dir().join("vault.sealed")
 }
 
 pub fn exists() -> bool {
