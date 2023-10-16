@@ -1,3 +1,4 @@
+mod asym;
 mod cli;
 mod crypto;
 mod storage;

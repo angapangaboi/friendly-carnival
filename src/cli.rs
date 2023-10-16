@@ -1,8 +1,11 @@
+use crate::asym;
 use crate::crypto;
 use crate::storage;
 use crate::vault::{Entry, Vault};
 use clap::{Parser, Subcommand};
+use std::fs;
 use std::io::{self, BufRead, IsTerminal, Write};
+use std::path::PathBuf;
 
 fn read_password(prompt: &str) -> Result<String, String> {
     if io::stdin().is_terminal() {
@@ -29,6 +32,19 @@ pub enum Command {
     List,
     Delete { name: String },
     Unlock,
+    Keygen,
+    ExportPub {
+        #[arg(long)]
+        pubkey: Option<PathBuf>,
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    ImportPriv {
+        #[arg(long)]
+        privkey: Option<PathBuf>,
+        #[arg(long, name = "in")]
+        input: Option<PathBuf>,
+    },
     #[command(hide = true)]
     Hint,
 }
@@ -41,6 +57,9 @@ pub fn run(cli: Cli) -> Result<(), String> {
         Command::List => list(),
         Command::Delete { name } => delete(name),
         Command::Unlock => unlock(),
+        Command::Keygen => keygen(),
+        Command::ExportPub { pubkey, out } => export_pub(pubkey, out),
+        Command::ImportPriv { privkey, input } => import_priv(privkey, input),
         Command::Hint => {
             println!("{}", crypto::taunt());
             Ok(())
@@ -140,6 +159,93 @@ fn unlock() -> Result<(), String> {
         "ok ({} entr{})",
         vault.entries.len(),
         if vault.entries.len() == 1 { "y" } else { "ies" }
+    );
+    Ok(())
+}
+
+fn keygen() -> Result<(), String> {
+    let priv_path = storage::priv_key_path();
+    let pub_path = storage::pub_key_path();
+    if priv_path.exists() || pub_path.exists() {
+        return Err(format!(
+            "keypair already exists at {} / {}",
+            priv_path.display(),
+            pub_path.display()
+        ));
+    }
+    let pass = read_password("set key passphrase: ")?;
+    let pass2 = read_password("confirm key passphrase: ")?;
+    if pass != pass2 {
+        return Err("passphrases do not match".into());
+    }
+    if pass.is_empty() {
+        return Err("empty passphrase not allowed".into());
+    }
+    println!("generating 2048-bit RSA keypair...");
+    let (priv_pem, pub_pem) = asym::generate_keypair(&pass)?;
+    if let Some(p) = priv_path.parent() {
+        fs::create_dir_all(p).map_err(|e| format!("mkdir: {e}"))?;
+    }
+    fs::write(&priv_path, priv_pem).map_err(|e| format!("write priv: {e}"))?;
+    fs::write(&pub_path, pub_pem).map_err(|e| format!("write pub: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let perm = fs::Permissions::from_mode(0o600);
+        let _ = fs::set_permissions(&priv_path, perm);
+    }
+    println!("wrote {} (mode 0600)", priv_path.display());
+    println!("wrote {}", pub_path.display());
+    Ok(())
+}
+
+fn export_pub(pubkey: Option<PathBuf>, out: Option<PathBuf>) -> Result<(), String> {
+    let pub_path = pubkey.unwrap_or_else(storage::pub_key_path);
+    let out_path = out.unwrap_or_else(storage::sealed_path);
+    let pub_pem = fs::read_to_string(&pub_path)
+        .map_err(|e| format!("read pubkey {}: {e}", pub_path.display()))?;
+
+    let pw = read_password("master password: ")?;
+    let vault = storage::load(&pw)?;
+    let json = serde_json::to_vec(&vault).map_err(|e| format!("serialize: {e}"))?;
+    let sealed = asym::wrap(&json, &pub_pem)?;
+
+    if let Some(p) = out_path.parent() {
+        fs::create_dir_all(p).map_err(|e| format!("mkdir: {e}"))?;
+    }
+    fs::write(&out_path, sealed).map_err(|e| format!("write sealed: {e}"))?;
+    println!("sealed vault -> {}", out_path.display());
+    Ok(())
+}
+
+fn import_priv(privkey: Option<PathBuf>, input: Option<PathBuf>) -> Result<(), String> {
+    let priv_path = privkey.unwrap_or_else(storage::priv_key_path);
+    let in_path = input.unwrap_or_else(storage::sealed_path);
+    let priv_pem = fs::read_to_string(&priv_path)
+        .map_err(|e| format!("read privkey {}: {e}", priv_path.display()))?;
+    let blob = fs::read(&in_path).map_err(|e| format!("read sealed {}: {e}", in_path.display()))?;
+
+    let pass = read_password("key passphrase: ")?;
+    let json = asym::unwrap(&blob, &priv_pem, &pass)?;
+    let vault: Vault = serde_json::from_slice(&json).map_err(|e| format!("deserialize: {e}"))?;
+
+    if storage::exists() {
+        return Err(format!(
+            "vault already at {} — refusing to overwrite",
+            storage::vault_path().display()
+        ));
+    }
+    let new_pw = read_password("set new master password for imported vault: ")?;
+    let new_pw2 = read_password("confirm new master password: ")?;
+    if new_pw != new_pw2 {
+        return Err("passwords do not match".into());
+    }
+    storage::save(&vault, &new_pw)?;
+    println!(
+        "imported {} entr{} into {}",
+        vault.entries.len(),
+        if vault.entries.len() == 1 { "y" } else { "ies" },
+        storage::vault_path().display()
     );
     Ok(())
 }
