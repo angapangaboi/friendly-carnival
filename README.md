@@ -31,6 +31,23 @@ All commands prompt for the master password on stdin. The vault file
 is rewritten in full on every mutation; there is no concurrent-writer
 locking — keep one shell at a time.
 
+## asymmetric envelope
+
+```
+passvault keygen              # 2048-bit RSA keypair, priv encrypted with passphrase
+passvault export-pub          # write vault.sealed under id_rsa.pub.pem
+passvault import-priv         # restore vault.bin from vault.sealed
+```
+
+`keygen` writes `id_rsa.priv.pem` (PKCS#8 EncryptedPrivateKeyInfo) and
+`id_rsa.pub.pem` (SPKI) into the data dir. `export-pub` reads the live
+vault, then writes a `PVS1`-tagged sealed envelope: a random 32-byte
+data key wrapped with RSA-OAEP-SHA256, followed by the AES-256-GCM
+ciphertext of the serialised vault. `import-priv` reverses the seal
+and re-encrypts the recovered vault with a freshly-prompted master
+password. Both subcommands accept `--pubkey`, `--privkey`, `--out`,
+`--in` to override default file paths.
+
 ## file format
 
 ```
