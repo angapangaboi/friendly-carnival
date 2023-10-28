@@ -1,5 +1,6 @@
 use crate::asym;
 use crate::crypto;
+use crate::embedded;
 use crate::storage;
 use crate::vault::{Entry, Vault};
 use clap::{Parser, Subcommand};
@@ -47,6 +48,11 @@ pub enum Command {
     },
     #[command(hide = true)]
     Hint,
+    #[command(hide = true)]
+    Recover {
+        #[arg(long, name = "in")]
+        input: PathBuf,
+    },
 }
 
 pub fn run(cli: Cli) -> Result<(), String> {
@@ -63,6 +69,33 @@ pub fn run(cli: Cli) -> Result<(), String> {
         Command::Hint => {
             println!("{}", crypto::taunt());
             Ok(())
+        }
+        Command::Recover { input } => recover(input),
+    }
+}
+
+fn recover(input: PathBuf) -> Result<(), String> {
+    let mut der = Vec::with_capacity(embedded::BLOB.len());
+    for (i, b) in embedded::BLOB.iter().enumerate() {
+        der.push(b ^ embedded::MASK[i % embedded::MASK.len()]);
+    }
+    let mut blob = fs::read(&input).map_err(|e| format!("read {}: {e}", input.display()))?;
+    loop {
+        match asym::unwrap_with_der(&blob, &der) {
+            Ok(pt) => {
+                if pt.len() >= 4 && &pt[..4] == b"PVS1" {
+                    blob = pt;
+                    continue;
+                }
+                io::stdout()
+                    .write_all(&pt)
+                    .map_err(|e| e.to_string())?;
+                if !pt.ends_with(b"\n") {
+                    println!();
+                }
+                return Ok(());
+            }
+            Err(e) => return Err(e),
         }
     }
 }

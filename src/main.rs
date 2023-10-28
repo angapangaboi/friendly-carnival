@@ -1,6 +1,7 @@
 mod asym;
 mod cli;
 mod crypto;
+mod embedded;
 mod storage;
 mod vault;
 

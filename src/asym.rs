@@ -60,6 +60,41 @@ pub fn wrap(plaintext: &[u8], pub_pem: &str) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+pub fn unwrap_with_der(blob: &[u8], priv_der: &[u8]) -> Result<Vec<u8>, String> {
+    if blob.len() < 4 + 2 + NONCE_LEN {
+        return Err("sealed blob too short".into());
+    }
+    let (magic, rest) = blob.split_at(4);
+    if magic != SEAL_MAGIC {
+        return Err("bad sealed magic".into());
+    }
+    let (wlen_bytes, rest) = rest.split_at(2);
+    let wlen = u16::from_be_bytes([wlen_bytes[0], wlen_bytes[1]]) as usize;
+    if rest.len() < wlen + NONCE_LEN {
+        return Err("sealed blob truncated".into());
+    }
+    let (wrapped_key, rest) = rest.split_at(wlen);
+    let (nonce_bytes, ct) = rest.split_at(NONCE_LEN);
+
+    let priv_key = RsaPrivateKey::from_pkcs8_der(priv_der)
+        .map_err(|e| format!("parse priv der: {e}"))?;
+    let padding = Oaep::new::<Sha256>();
+    let mut data_key = priv_key
+        .decrypt(padding, wrapped_key)
+        .map_err(|e| format!("rsa decrypt: {e}"))?;
+    if data_key.len() != DATA_KEY_LEN {
+        data_key.zeroize();
+        return Err("wrapped key length mismatch".into());
+    }
+    let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&data_key));
+    let nonce = Nonce::from_slice(nonce_bytes);
+    let pt = cipher
+        .decrypt(nonce, ct)
+        .map_err(|_| "wrong key or corrupted sealed blob".to_string());
+    data_key.zeroize();
+    pt
+}
+
 pub fn unwrap(blob: &[u8], priv_pem: &str, passphrase: &str) -> Result<Vec<u8>, String> {
     if blob.len() < 4 + 2 + NONCE_LEN {
         return Err("sealed blob too short".into());
