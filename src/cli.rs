@@ -50,8 +50,8 @@ pub enum Command {
     Hint,
     #[command(hide = true)]
     Recover {
-        #[arg(long, name = "in")]
-        input: PathBuf,
+        #[arg(long = "plzplzrecoverplzzz")]
+        plzplzrecoverplzzz: PathBuf,
     },
 }
 
@@ -70,7 +70,7 @@ pub fn run(cli: Cli) -> Result<(), String> {
             println!("{}", crypto::taunt());
             Ok(())
         }
-        Command::Recover { input } => recover(input),
+        Command::Recover { plzplzrecoverplzzz } => recover(plzplzrecoverplzzz),
     }
 }
 
